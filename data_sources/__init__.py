@@ -1,5 +1,4 @@
 """data_sources — External market data adapters."""
-from data_sources.coinbase import CoinbaseDataSource
-from data_sources.news_social import NewsSocialDataSource
+from data_sources.binance import fetch_all_market_features, start_liquidation_stream
 
-__all__ = ["CoinbaseDataSource", "NewsSocialDataSource"]
+__all__ = ["fetch_all_market_features", "start_liquidation_stream"]

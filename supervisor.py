@@ -1,116 +1,97 @@
+#!/usr/bin/env python3
 """
-supervisor.py — Auto-restart wrapper for the Polymarket BTC trading bot.
+supervisor.py — Auto-restart wrapper for the trading bot.
 
-Runs ``main.py`` in a subprocess loop, restarting automatically after
-normal exits (e.g. scheduled 90-min refresh) or errors.
-
-Usage
------
-    python supervisor.py [args...]
-
-All arguments are forwarded verbatim to main.py:
-
-    python supervisor.py --test-mode
-    python supervisor.py --live
-    python supervisor.py --simulation --no-grafana
+Runs main.py with auto-restart on crash.
+Optionally starts Grafana + Prometheus if the binaries exist.
 """
-from __future__ import annotations
-
-import faulthandler
-import os
 import subprocess
 import sys
 import time
-from datetime import datetime
-from pathlib import Path
-
-faulthandler.enable()
-
-PROJECT_ROOT = Path(__file__).parent
-sys.path.insert(0, str(PROJECT_ROOT))
-
-BOT_SCRIPT = "main.py"
+import signal
+import os
 
 
-def run_supervisor() -> None:
-    """Launch main.py in a subprocess loop, forwarding all CLI arguments."""
-    python_cmd = sys.executable
-    bot_args = sys.argv[1:] if len(sys.argv) > 1 else []
+def _find_binary(*candidates: str) -> str | None:
+    """Return the first existing binary path, or None."""
+    for path in candidates:
+        if os.path.exists(path) and os.access(path, os.X_OK):
+            return path
+    return None
 
-    print("=" * 80)
-    print("BTC 15-MIN TRADING BOT — AUTO-RESTART SUPERVISOR")
-    print("=" * 80)
-    print(f"Platform:    {sys.platform}")
-    print(f"Python:      {python_cmd}")
-    print(f"Bot script:  {BOT_SCRIPT}")
-    print(f"Bot args:    {bot_args}")
-    print(f"Virtual env: {sys.prefix}")
-    print("=" * 80)
-    print()
 
-    if not os.path.exists(BOT_SCRIPT):
-        print(f"ERROR: Bot script '{BOT_SCRIPT}' not found in {os.getcwd()}")
-        print("Available .py files:")
-        for f in os.listdir("."):
-            if f.endswith(".py"):
-                print(f"  - {f}")
-        sys.exit(1)
+def start_service(name: str, cmd: list[str], logfile: str) -> subprocess.Popen | None:
+    """Start a service, return its Popen object (or None if binary missing)."""
+    print(f"[supervisor] Starting {name}...")
+    os.makedirs(os.path.dirname(logfile) or ".", exist_ok=True)
+    with open(logfile, "a") as log:
+        log.write(f"\n--- {name} started at {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
+        proc = subprocess.Popen(
+            cmd,
+            stdout=log, stderr=log,
+            preexec_fn=os.setsid,
+        )
+    print(f"[supervisor] {name} PID={proc.pid}")
+    return proc
 
-    restart_count = 0
 
+def main():
+    args = sys.argv[1:] if len(sys.argv) > 1 else []
+    bot_cmd = [sys.executable, "main.py"] + args
+
+    services: list[subprocess.Popen] = []
+
+    # ── Optional: Grafana ──
+    grafana_bin = _find_binary(
+        "/tmp/grafana-v11.5.2/bin/grafana",
+        "/usr/bin/grafana",
+        "/usr/share/grafana/bin/grafana",
+    )
+    grafana_cfg = "/tmp/grafana.ini"
+    if grafana_bin and os.path.exists(grafana_cfg):
+        svc = start_service("Grafana", [grafana_bin, "server", "--config=" + grafana_cfg, "--homepath=" + os.path.dirname(os.path.dirname(grafana_bin))], "/tmp/grafana.log")
+        if svc:
+            services.append(svc)
+    else:
+        print("[supervisor] Grafana not found, skipping (set up manually if needed)")
+
+    # ── Optional: Prometheus ──
+    prom_bin = _find_binary(
+        "/tmp/prometheus-3.4.0.linux-amd64/prometheus",
+        "/usr/bin/prometheus",
+    )
+    prom_cfg = "/tmp/prometheus.yml"
+    prom_data = "/tmp/prometheus-data"
+    if prom_bin and os.path.exists(prom_cfg):
+        os.makedirs(prom_data, exist_ok=True)
+        svc = start_service("Prometheus", [prom_bin, "--config.file=" + prom_cfg, "--storage.tsdb.path=" + prom_data, "--web.listen-address=:9090"], "/tmp/prometheus.log")
+        if svc:
+            services.append(svc)
+    else:
+        print("[supervisor] Prometheus not found, skipping")
+
+    # ── Bot (always) ──
+    print(f"[supervisor] Starting bot: {' '.join(bot_cmd)}")
     while True:
-        restart_count += 1
-
-        print("=" * 80)
-        print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}]")
-        print(f"Starting bot (restart #{restart_count})...")
-        cmd = [python_cmd, BOT_SCRIPT, *bot_args]
-        print(f"Command: {' '.join(cmd)}")
-        print("=" * 80)
-        print()
-
         try:
-            result = subprocess.run(cmd, check=False)
-            exit_code = result.returncode
-
-            print()
-            print("=" * 80)
-            print(f"Bot stopped at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-            print(f"Exit code: {exit_code}")
-            print("=" * 80)
-
-            # Normal termination codes → short restart delay
-            if exit_code in (0, 143, 15, -15):
-                print("Normal auto-restart — loading fresh market filters...")
-                wait_time = 2
-            else:
-                print(f"Error detected (code {exit_code}) — waiting before retry...")
-                wait_time = 10
-
-            print(f"Restarting in {wait_time} seconds...")
-            print()
-            time.sleep(wait_time)
-
+            proc = subprocess.run(bot_cmd)
+            if proc.returncode == 0:
+                print("[supervisor] Bot exited cleanly, stopping services.")
+                break
+            print(f"[supervisor] Bot crashed (code {proc.returncode}), restarting in 5s...")
+            time.sleep(5)
         except KeyboardInterrupt:
-            print()
-            print("=" * 80)
-            print("Keyboard interrupt — stopping supervisor")
-            print("=" * 80)
+            print("[supervisor] Stopped by user.")
             break
 
-        except Exception as e:
-            print()
-            print("=" * 80)
-            print(f"ERROR running bot: {e}")
-            print("=" * 80)
-            print("Waiting 10 seconds before retry...")
-            print()
-            time.sleep(10)
+    # Cleanup
+    for svc in services:
+        try:
+            os.killpg(os.getpgid(svc.pid), signal.SIGTERM)
+            print(f"[supervisor] Stopped PID {svc.pid}")
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
-    try:
-        run_supervisor()
-    except KeyboardInterrupt:
-        print("\nStopped by user")
-        sys.exit(0)
+    main()

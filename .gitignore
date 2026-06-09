@@ -75,9 +75,9 @@ logs/
 *.log
 nautilus_logs/
 
-# Bot state files
-bot_state.json
-last_trade.json
+# Model files (regenerated on training)
+models/*.pkl
+*.pkl
 
 # Performance data
 performance/
@@ -134,3 +134,10 @@ $RECYCLE.BIN/
 *.swo
 node_modules/
 .cache/
+# SQLite WAL/SHM (runtime files)
+*.db-shm
+*.db-wal
+
+# Old/migrated DB files
+*.migrated_*
+*.old_schema

@@ -1,262 +1,94 @@
-# Polymarket Trading Bot
+# BTC 15-Minute Polymarket Trading Bot
 
-**What is your native language?**
-[🇨🇳 中文](README.zh.md) · [🇷🇺 Русский](README.ru.md)
+基于 XGBoost ML 的 Polymarket BTC 15 分钟涨跌预测市场自动交易机器人。
 
----
-<img width="1991" height="793" alt="thumbnail" src="https://github.com/user-attachments/assets/74c48148-0002-496e-9f42-efa4d6408029" />
-<br><br>
-
-<p align="center">
-  <strong>⭐ Want more profitable trading bots?</strong><br><br>
-  Built by <a href="https://github.com/gamma-trade-lab"><strong>Gamma Trade Lab</strong></a> — high-performance automated trading systems for Polymarket.<br><br>
-  <a href="https://github.com/gamma-trade-lab"><img alt="GitHub" src="https://img.shields.io/badge/GitHub-gamma--trade--lab-181717?logo=github&logoColor=white"></a>&nbsp;
-  <a href="mailto:gammatradeorg@gmail.com"><img alt="Email" src="https://img.shields.io/badge/Email-gammatradeorg@gmail.com-EA4335?logo=gmail&logoColor=white"></a>&nbsp;
-  <a href="https://t.me/RetroValix"><img alt="Telegram" src="https://img.shields.io/badge/Telegram-@RetroValix-26A5E4?logo=telegram&logoColor=white"></a>
-</p>
-
----
-## How do this bot work on polymarket?
-
-https://github.com/user-attachments/assets/a978bc2e-ed85-4b9b-821c-17f5f33b276b
-
----
-
-## Proof of work
-
-<img width="1919" height="1035" alt="1" src="https://github.com/user-attachments/assets/27f00a58-db8d-4992-a1ed-1b5ee741bede" />
-
-<img width="1919" height="1032" alt="2" src="https://github.com/user-attachments/assets/447c9671-3f47-4bde-a4be-744af27bdbb1" />
-
-<img width="1916" height="1008" alt="4" src="https://github.com/user-attachments/assets/8b88610b-c54b-4e3d-b7a6-2ccef7b72ca4" />
-
-<img width="1823" height="942" alt="3" src="https://github.com/user-attachments/assets/f7052333-8107-40d8-9703-d1bbd2b77bc7" />
-
----
-
-## Core Idea
-
-Prediction markets for short-horizon BTC moves are noisy and fast. This project treats them like a **systematic trading problem**: pull in market and context data, normalize it through a single ingestion path, fuse multiple detectors into a decision, then execute through a broker adapter with **hard risk limits** (small size per trade, take profit parameters). The goal is not "one magic signal" but a **testable stack** you can run in simulation, observe in Grafana, and only then point at live capital.
-
----
-
-## Features
-
-- **Seven-phase pipeline** — External feeds → ingestion → Nautilus core → signal processors and fusion → execution and risk → monitoring → feedback / learning hooks.
-- **Multi-signal stack** — Spike detection, sentiment-style inputs, divergence logic, order-book and momentum-style processors, plus fusion to combine votes.
-- **Risk-first defaults** — Configurable caps (e.g. ~$1 per trade), take profit, entry-price band, spread filter, direction lock, and anti-chase guard.
-- **Stop-loss toggle** — `ENABLE_STOP_LOSS=false` lets positions ride to take-profit or settlement; flip to `true` to re-enable the early-exit SL.
-- **ML edge gate** — Only bets when the XGBoost model's probability is at least `MIN_ML_EDGE` (default 10 pp) away from Polymarket's price.
-- **One bet per market** — `MAX_TRADES_PER_MARKET=1` fires a single entry per 15-min slot and moves on.
-- **Simulation and live** — Run paper / test modes without touching production keys; switch to live only when ready.
-- **Operational tooling** — Redis-based mode hints, Grafana-friendly metrics, paper trade inspection, auto-restart wrapper for long runs.
-- **Self-learning hook** — Weights can be adjusted from performance feedback (see `feedback/` and strategy configuration).
-- **Resilience** — WebSocket handling, rate limiting, validation, and patches around Polymarket + Nautilus edge cases (Gamma loading, market-order sizing, Windows `prometheus_client` guard).
-
----
-
-## Prerequisites
-
-- **Python 3.14+**
-- **Redis** — used for mode switching and related control-plane behavior
-- **Polymarket account** with API credentials for live trading
-- **Git**
-
----
-
-## Quick Start
-
-### 1. Clone the repository
+## 快速开始
 
 ```bash
-git clone https://github.com/yourusername/polymarket-btc-15m-bot.git
-cd polymarket-btc-15m-bot
-```
+# 1. 克隆
+git clone <repo-url>
+cd polymarket-btc-bot
 
-### 2. Create a virtual environment
+# 2. 创建虚拟环境
+python3 -m venv .venv
+source .venv/bin/activate  # Linux/macOS
+# .venv\Scripts\activate   # Windows
 
-```bash
-# Windows
-python -m venv venv
-venv\Scripts\activate
-
-# macOS / Linux
-python -m venv venv
-source venv/bin/activate
-```
-
-### 3. Install dependencies
-
-```bash
+# 3. 安装依赖
 pip install -r requirements.txt
-```
 
-### 4. Configure environment variables
-
-```bash
+# 4. 配置
 cp .env.example .env
+# 编辑 .env，纸交易模式无需填钱包信息
+
+# 5. 运行 (纸交易)
+python3 main.py
 ```
 
-Edit `.env` with your credentials and parameters:
+## 运行模式
 
-```env
-POLYMARKET_PK=your_private_key_here
-POLYMARKET_API_KEY=your_api_key_here
-POLYMARKET_API_SECRET=your_api_secret_here
-POLYMARKET_PASSPHRASE=your_passphrase_here
+| 命令 | 说明 |
+|------|------|
+| `python3 main.py` | 纸交易（默认，无需钱包） |
+| `python3 main.py --live` | 实盘交易（需要配置钱包） |
+| `python3 main.py --once` | 单次循环（测试用） |
+| `python3 supervisor.py` | 自动重启守护进程 |
 
-REDIS_HOST=localhost
-REDIS_PORT=6379
-REDIS_DB=2
+## 策略架构
 
-ENABLE_STOP_LOSS=false
-TAKE_PROFIT_PCT=0.40
-MIN_ENTRY_PRICE=0.25
-MAX_ENTRY_PRICE=0.75
-MAX_TRADES_PER_MARKET=1
-MIN_ML_EDGE=0.10
+```
+Binance K线 → 25维特征 → XGBoost 推理 → EV Gate (≥3%) → Kelly ½ 下单 → Gamma API 结算
 ```
 
-### 5. Start Redis
+- **25 维特征**：RSI、MACD、Bollinger、多时间尺度收益、CVD、订单簿不平衡、资金费率、OI、清算、tick velocity、时间特征
+- **自学习**：每笔交易通过 Gamma API 验证结果，累计 ≥200 标注后自动重训
 
-```bash
-redis-server
+## 监控
+
+- Prometheus 指标：`http://localhost:8000/metrics`
+- 实时状态：`http://localhost:8000/status`
+- 交易明细：`http://localhost:8000/trades`
+- Grafana 仪表板（可选）：需自行部署
+
+## 文件结构
+
+```
+├── main.py              # 主循环
+├── config.py            # 配置 (pydantic-settings)
+├── supervisor.py        # 自动重启守护进程
+├── strategy/
+│   ├── decision.py      # 三阶段门控决策
+│   └── arbitrage.py     # 套利策略
+├── analysis/
+│   ├── ml_engine.py     # XGBoost 引擎
+│   ├── markov.py        # Markov 链分析
+│   └── probability.py   # Kelly 仓位计算
+├── execution/
+│   └── polymarket.py    # CLOB API 客户端
+├── risk/
+│   └── limits.py        # 风控限制
+├── data_sources/
+│   └── binance.py       # Binance 数据源
+├── monitor/
+│   └── metrics.py       # Prometheus 指标
+├── learning/
+│   └── journal.py       # SQLite 交易日志
+├── backtest/
+│   └── train_model.py   # 历史数据训练脚本
+└── data/                # 运行时数据 (自动创建)
 ```
 
-On macOS with Homebrew: `brew install redis && redis-server`.
-On Debian/Ubuntu: `sudo apt install redis-server && redis-server`.
+## 参数说明
 
-### 6. Run the bot
+关键环境变量见 `.env.example`：
 
-```bash
-# Fast test loop (simulated trades ~every minute)
-python main.py --test-mode
+| 参数 | 默认 | 说明 |
+|------|------|------|
+| `BOT_MIN_EDGE` | 0.03 | ML 概率与市场价最小差 |
+| `BOT_KELLY_FRACTION` | 0.5 | Kelly 比例 |
+| `BOT_MIN_BET_USD` | 1.10 | 最小下单金额 |
+| `BOT_ML_MIN_SAMPLES` | 200 | 触发自动重训的最小标注数 |
 
-# Normal simulation (15-min clock)
-python main.py --simulation
+## 免责声明
 
-# Live trading (real money — requires valid credentials)
-python supervisor.py --live
-```
-
----
-
-## Configuration
-
-| Parameter | Description | Default |
-|-----------|-------------|---------|
-| `ENABLE_STOP_LOSS` | Enable early stop-loss exit | `false` |
-| `STOP_LOSS_PCT` | Capital fraction lost at SL (only when SL enabled) | `0.50` |
-| `TAKE_PROFIT_PCT` | Fraction of remaining upside to take | `0.40` |
-| `MIN_ENTRY_PRICE` | Minimum token price to enter | `0.25` |
-| `MAX_ENTRY_PRICE` | Maximum token price to enter | `0.75` |
-| `MAX_SPREAD_PCT` | Max bid-ask spread relative to mid | `0.05` |
-| `ENTRY_COOLDOWN_SEC` | Seconds between entry attempts | `90` |
-| `MAX_TRADES_PER_MARKET` | Max entries per 15-min market | `1` |
-| `LOCK_MARKET_DIRECTION` | Lock direction after first trade on a market | `true` |
-| `MAX_CHASE_DELTA` | Max price delta allowed for re-entry | `0.12` |
-| `MIN_ML_EDGE` | Min ML probability gap required to bet | `0.10` |
-| `LATE_ENTRY_CUTOFF_SEC` | Refuse entries this close to settlement | `120` |
-| `MARKET_BUY_USD` | USD per order | `1.00` |
-
-See `.env.example` for the full list with inline comments.
-
----
-
-## Running the Bot
-
-- **Unified entrypoint**: `main.py` supports `--test-mode`, `--simulation`, and `--live`.
-- **Auto-restart wrapper**: `supervisor.py` runs `main.py` in a loop for unattended operation.
-- **Paper trades**: After simulation runs, inspect history with:
-
-```bash
-python scripts/view_trades.py
-```
-
----
-
-## Monitoring
-
-- Metrics exporters and helpers live under `monitoring/`.
-- Grafana dashboard assets live under `grafana/` (import with `grafana/import_dashboard.py`).
-
-Wire these to your own Prometheus/Grafana stack as needed.
-
----
-
-## Trading Modes
-
-Mode switching via Redis is supported for toggling simulation vs live without restarting; see `scripts/redis_control.py`.
-
----
-
-## Testing Individual Phases
-
-Run the numbered checks **in order** after each previous phase succeeds.
-
-| Phase | Focus | Command |
-|-------|-------|---------|
-| 1 | Data sources (exchanges, news) | `python scripts/test_data_sources.py test` |
-| 2 | Ingestion (adapter, websockets, validation) | `python scripts/test_ingestion.py test` |
-| 3 | Nautilus core (instruments, engine, events) | `python scripts/test_nautilus.py test` |
-| 4 | Strategy brain (processors, fusion) | `python scripts/test_strategy.py test` |
-| 5 | Execution (risk, client, engine) | `python scripts/test_execution.py test` |
-
-Debug the Gamma API directly:
-
-```bash
-python scripts/debug_gamma_api.py
-```
-
----
-
-## How Much Money Do I Need to Start?
-
-The reference configuration uses **~$1 per fill**. You still need enough balance to cover fees, spread, and a string of losses. Many operators keep **$10–$50** for early experiments; scale only after simulation matches expectations. **This is not financial advice.**
-
----
-
-## Is This Profitable?
-
-There is **no guarantee** of profit. Short-horizon markets have fees, spread, adverse selection, and outages. Simulation results **do not** reliably predict live performance. Use paper mode and small size first; treat every run as an experiment.
-
----
-
-## Best For
-
-- **Traders who want speed and automation** for 15-minute crypto prediction markets.
-- **Developers** comfortable editing `.env`, reading logs, and running phase tests.
-- **People who treat risk as primary** and want explicit caps and observability before scaling.
-
----
-
-## Contributing and Ideas
-
-Contributions are welcome via the usual GitHub flow (fork, branch, pull request).
-
-**Ideas for contributions:**
-- Add derivatives context (funding, open interest) as additional processors.
-- New signal processors or fusion rules.
-- Telegram or Discord alerts for fills and errors.
-- A small web UI for config and status.
-- Extend beyond BTC to ETH, SOL, and other Polymarket short-horizon products.
-- Stronger ML / calibration layers with honest evaluation and paper-trading gates.
-
----
-
-## License
-
-MIT License. See the repository's `LICENSE` file.
-
----
-
-## Disclaimer
-
-Trading cryptocurrencies and prediction-market instruments involves **substantial risk of loss**. This software is provided for **education and research**. Past performance does not guarantee future results. The authors are **not** responsible for any financial losses. Start in simulation, use small size, and only trade with capital you can afford to lose entirely.
-
----
-
-## Acknowledgments
-
-- [NautilusTrader](https://nautilustrader.io/) — Trading framework
-- [Polymarket](https://polymarket.com) — Prediction market venue
+本软件仅用于教育和研究目的。加密货币和预测市场交易涉及巨大亏损风险。过往表现不代表未来结果。
