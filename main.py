@@ -864,7 +864,7 @@ class Bot:
             now = int(time.time())
             if now < window_end + 60:  # 给 60 秒缓冲
                 continue
-            window_start = window_end - 900  # 15分钟窗口
+            window_start = window_end - self.settings.window_seconds
 
             # 获取窗口起始和结束的 BTC 价格 (用缓存的K线, 允许±2s误差)
             def _find_candle(ts):
